@@ -13,4 +13,9 @@ class StoragePreferences(
         Preference.appStateKey("storage_dir"),
         folderProvider.path(),
     )
+
+    val localStorageDirectory: Preference<String> = preferenceStore.getString(
+        Preference.appStateKey("local_storage_dir"),
+        "",
+    )
 }

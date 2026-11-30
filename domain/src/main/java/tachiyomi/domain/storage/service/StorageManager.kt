@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
@@ -23,6 +24,7 @@ class StorageManager(
     private val scope = CoroutineScope(Dispatchers.IO)
 
     private var baseDir: UniFile? = getBaseDir(storagePreferences.baseStorageDirectory.get())
+    private var customLocalDir: UniFile? = getCustomLocalDir(storagePreferences.localStorageDirectory.get())
 
     private val _changes: Channel<Unit> = Channel(Channel.UNLIMITED)
     val changes = _changes.receiveAsFlow()
@@ -36,11 +38,22 @@ class StorageManager(
                 baseDir = getBaseDir(uri)
                 baseDir?.let { parent ->
                     parent.createDirectory(AUTOMATIC_BACKUPS_PATH)
-                    parent.createDirectory(LOCAL_SOURCE_PATH)
+                    if (customLocalDir == null) {
+                        parent.createDirectory(LOCAL_SOURCE_PATH)
+                    }
                     parent.createDirectory(DOWNLOADS_PATH).also {
                         DiskUtil.createNoMediaFile(it, context)
                     }
                 }
+                _changes.send(Unit)
+            }
+            .launchIn(scope)
+
+        storagePreferences.localStorageDirectory.changes()
+            .drop(1)
+            .distinctUntilChanged()
+            .onEach { uri ->
+                customLocalDir = getCustomLocalDir(uri)
                 _changes.send(Unit)
             }
             .launchIn(scope)
@@ -49,6 +62,12 @@ class StorageManager(
     private fun getBaseDir(uri: String): UniFile? {
         return UniFile.fromUri(context, uri.toUri())
             .takeIf { it?.exists() == true }
+    }
+
+    private fun getCustomLocalDir(uri: String): UniFile? {
+        if (uri.isBlank()) return null
+        return UniFile.fromUri(context, uri.toUri())
+            .takeIf { it?.exists() == true && it.isDirectory }
     }
 
     fun getAutomaticBackupsDirectory(): UniFile? {
@@ -60,7 +79,7 @@ class StorageManager(
     }
 
     fun getLocalSourceDirectory(): UniFile? {
-        return baseDir?.createDirectory(LOCAL_SOURCE_PATH)
+        return customLocalDir ?: baseDir?.createDirectory(LOCAL_SOURCE_PATH)
     }
 }
 
