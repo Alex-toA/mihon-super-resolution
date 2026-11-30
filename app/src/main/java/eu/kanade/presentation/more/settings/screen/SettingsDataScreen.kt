@@ -105,6 +105,7 @@ object SettingsDataScreen : SearchableSettings {
 
         return persistentListOf(
             getStorageLocationPref(storagePreferences = storagePreferences),
+            getLocalSourceLocationPref(storagePreferences = storagePreferences),
             Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.pref_storage_location_info)),
 
             getBackupAndRestoreGroup(backupPreferences = backupPreferences),
@@ -175,6 +176,35 @@ object SettingsDataScreen : SearchableSettings {
             onClick = {
                 try {
                     pickStorageLocation.launch(null)
+                } catch (e: ActivityNotFoundException) {
+                    context.toast(MR.strings.file_picker_error)
+                }
+            },
+        )
+    }
+
+    @Composable
+    private fun getLocalSourceLocationPref(
+        storagePreferences: StoragePreferences,
+    ): Preference.PreferenceItem.TextPreference {
+        val context = LocalContext.current
+        val localDir by storagePreferences.localStorageDirectory.collectAsState()
+        val pickLocalLocation = storageLocationPicker(storagePreferences.localStorageDirectory)
+
+        val subtitle = if (localDir.isBlank()) {
+            "默认（跟随主存储目录下的 local 文件夹）"
+        } else {
+            remember(localDir) {
+                UniFile.fromUri(context, localDir.toUri())?.displayablePath
+            } ?: stringResource(MR.strings.invalid_location, localDir)
+        }
+
+        return Preference.PreferenceItem.TextPreference(
+            title = "自定义本地源根目录",
+            subtitle = subtitle,
+            onClick = {
+                try {
+                    pickLocalLocation.launch(null)
                 } catch (e: ActivityNotFoundException) {
                     context.toast(MR.strings.file_picker_error)
                 }
