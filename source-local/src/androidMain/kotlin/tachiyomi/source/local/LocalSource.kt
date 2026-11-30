@@ -256,7 +256,10 @@ actual class LocalSource(
 
     // Chapters
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withIOContext {
-        val chapters = fileSystem.getFilesInMangaDirectory(manga.url)
+        val mangaDir = fileSystem.getMangaDirectory(manga.url) ?: return@withIOContext emptyList()
+        val mangaDirFiles = mangaDir.listFiles().orEmpty()
+
+        val realChapters = mangaDirFiles
             // Only keep supported formats
             .filterNot { it.name.orEmpty().startsWith('.') }
             .filter { it.isDirectory || Archive.isSupported(it) || it.extension.equals("epub", true) }
@@ -285,18 +288,36 @@ actual class LocalSource(
                     }
                 }
             }
-            .sortedWith { c1, c2 ->
-                c2.name.compareToCaseInsensitiveNaturalOrder(c1.name)
-            }
+
+        val hasLooseImages = mangaDirFiles.any { file ->
+            !file.isDirectory &&
+                !file.name.orEmpty().startsWith('.') &&
+                ImageUtil.isImage(file.name) { file.openInputStream() }
+        }
+
+        val finalChapters = if (realChapters.isEmpty() && hasLooseImages) {
+            listOf(
+                SChapter.create().apply {
+                    url = manga.url
+                    name = "Chapter 1"
+                    date_upload = mangaDir.lastModified()
+                    chapter_number = 1f
+                },
+            )
+        } else {
+            realChapters
+        }.sortedWith { c1, c2 ->
+            c2.name.compareToCaseInsensitiveNaturalOrder(c1.name)
+        }
 
         // Copy the cover from the first chapter found if not available
         if (manga.thumbnail_url.isNullOrBlank()) {
-            chapters.lastOrNull()?.let { chapter ->
+            finalChapters.lastOrNull()?.let { chapter ->
                 updateCover(chapter, manga)
             }
         }
 
-        chapters
+        finalChapters
     }
 
     // Filters
@@ -307,11 +328,23 @@ actual class LocalSource(
 
     fun getFormat(chapter: SChapter): Format {
         try {
-            val (mangaDirName, chapterName) = chapter.url.split('/', limit = 2)
-            return fileSystem.getBaseDirectory()
-                ?.findFile(mangaDirName)
-                ?.findFile(chapterName)
-                ?.let(Format.Companion::valueOf)
+            val parts = chapter.url.split('/', limit = 2)
+            val mangaDirName = parts[0]
+            val chapterName = parts.getOrNull(1)
+
+            val baseDir = fileSystem.getBaseDirectory()
+                ?: throw Exception(context.stringResource(MR.strings.chapter_not_found))
+
+            val mangaDir = baseDir.findFile(mangaDirName)
+                ?: throw Exception(context.stringResource(MR.strings.chapter_not_found))
+
+            val targetFile = if (chapterName.isNullOrBlank()) {
+                mangaDir
+            } else {
+                mangaDir.findFile(chapterName)
+            }
+
+            return targetFile?.let(Format.Companion::valueOf)
                 ?: throw Exception(context.stringResource(MR.strings.chapter_not_found))
         } catch (e: Format.UnknownFormatException) {
             throw Exception(context.stringResource(MR.strings.local_invalid_format))
