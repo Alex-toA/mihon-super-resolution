@@ -18,7 +18,12 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven(url = "https://www.jitpack.io")
+        maven(url = "https://www.jitpack.io") {
+            content {
+                includeGroup("com.github.arkon.FlexibleAdapter")
+                includeGroup("com.github.davideas.FlexibleAdapter")
+            }
+        }
     }
 }
 
